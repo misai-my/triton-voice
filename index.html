@@ -3,8 +3,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Triton Voice</title>
 <meta name="description" content="Record your voice, edit it and add effects. Your audio stays on your device.">
-<meta name="theme-color" content="#06363a"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Triton Voice">
-<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-180.png">
+<meta name="theme-color" content="#06363a"><meta name="apple-mobile-web-app-title" content="Triton Voice">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-180.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f4f5f1,#0b1c1e);--ink:light-dark(#0a2326,#e6f3ef);--soft:light-dark(#4b6265,#9dbab7);--card:light-dark(#fff,#132a2c);--line:light-dark(#cfd6d1,#29474a);--rec:#e5382a;--sea:light-dark(#0b5a5e,#8fe0cf);--onsea:light-dark(#fff,#06282b)}
@@ -339,40 +339,54 @@ let tk=0;function tick(){if(tk)return;const f=()=>{tk=0;if(rec){if(rec.live){con
 
 /* ---------- microphone, listening in and recording ---------- */
 let rec=null,M=null,opening=null,listen=false;
+const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform=='MacIntel'&&navigator.maxTouchPoints>1),HOME=IOS&&(navigator.standalone===true||matchMedia('(display-mode: standalone)').matches);
+const soon=(p,ms)=>Promise.race([Promise.resolve(p).catch(()=>{}),new Promise(r=>setTimeout(r,ms))]);
 const WL='registerProcessor("cap",class extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(1024);this.n=0}process(i){const x=i[0][0];if(x){this.b.set(x,this.n);this.n+=x.length;if(this.n>=1024){this.port.postMessage(this.b.slice());this.n=0}}return true}})';
 const nap=ms=>new Promise(r=>setTimeout(r,ms)),amp=()=>10**(opt.gain/20);
 const setMon=()=>{if(M){M.in.gain.value=amp();M.mon.gain.value=listen?1:0}};
-function openMic(){if(M)return Promise.resolve(M);return opening||(opening=mic().finally(()=>opening=null))}
+function openMic(){if(M)return Promise.resolve(M);return opening||(opening=mic().catch(e=>e?.name=='Stalled'?mic():Promise.reject(e)).finally(()=>opening=null))}
+/* iPhone notes: the audio context must exist before the mic opens, and AudioWorklet capture can come out garbled, so iPhones use ScriptProcessor. */
 async function mic(){let stream,c;const ask=setTimeout(()=>say('Waiting for the microphone. If your browser asks, choose Allow.',15000),900);
  try{session('play-and-record');if(!navigator.mediaDevices?.getUserMedia)throw{name:'NotAllowedError'};
+  c=new(window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});const woke=soon(c.resume(),1500);
   const a={echoCancellation:opt.clean,noiseSuppression:opt.clean,autoGainControl:opt.clean,channelCount:{ideal:1}};if(opt.dev)a.deviceId={ideal:opt.dev};
-  stream=await navigator.mediaDevices.getUserMedia({audio:a});c=new(window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});await c.resume();
+  stream=await navigator.mediaDevices.getUserMedia({audio:a});await woke;if(c.state!='running')await soon(c.resume(),1500);
   const m={stream,ctx:c,rate:c.sampleRate,lv:0,in:c.createGain(),mon:c.createGain()},src=c.createMediaStreamSource(stream),z=c.createGain();z.gain.value=0;z.connect(c.destination);
   m.in.channelCount=1;m.in.channelCountMode='explicit';src.connect(m.in);m.in.connect(m.mon);m.mon.connect(c.destination);
-  try{const u=URL.createObjectURL(new Blob([WL],{type:'text/javascript'}));await c.audioWorklet.addModule(u);const w=new AudioWorkletNode(c,'cap',{channelCount:1,channelCountMode:'explicit'});m.in.connect(w);w.connect(z);w.port.onmessage=e=>take(m,e.data)}
-  catch{const w=c.createScriptProcessor(1024,1,1);m.keep=w;m.in.connect(w);w.connect(z);w.onaudioprocess=e=>take(m,e.inputBuffer.getChannelData(0).slice())}
+  try{if(IOS)throw 0;const u=URL.createObjectURL(new Blob([WL],{type:'text/javascript'}));await c.audioWorklet.addModule(u);const w=new AudioWorkletNode(c,'cap',{channelCount:1,channelCountMode:'explicit'});m.in.connect(w);w.connect(z);w.port.onmessage=e=>take(m,e.data)}
+  catch{const w=c.createScriptProcessor(IOS?2048:1024,1,1);m.keep=w;m.in.connect(w);w.connect(z);w.onaudioprocess=e=>take(m,e.inputBuffer.getChannelData(0).slice())}
   stream.getAudioTracks()[0].onended=()=>{if(M!==m)return;listen=false;rec?finish():closeMic()};
-  M=m;setMon();tick();return m}
+  for(let i=0;i<30&&!m.last;i++)await nap(100);if(!m.last)throw{name:'Stalled'};
+  M=m;m.watch=setInterval(()=>{const dead=performance.now()-m.last>3000||stream.getAudioTracks()[0].muted;m.bad=dead?(m.bad||0)+1:0;if(M===m&&m.bad>1)lost()},1000);setMon();tick();return m}
  catch(e){stream?.getTracks().forEach(t=>t.stop());c?.close();session('playback');throw e}finally{clearTimeout(ask);$('toast').hidden=true}}
-function closeMic(){if(!M||listen||rec)return;const m=M;M=null;m.stream.getTracks().forEach(t=>t.stop());m.ctx.close();session('playback');level(0);ui()}
-function micFail(e){if(e?.name=='NotFoundError')return say('No microphone found. Plug one in, then try again.');if(e?.name=='NotReadableError')return say('Another app is using the microphone. Close it, then try again.',7000);
+function lost(){const had=rec&&rec.live&&rec.raw>0;listen=false;if(rec)finish().then(()=>say(had?'Your phone paused the mic, so recording stopped. Everything up to there is kept.':'Your phone paused the mic. Press record again.',8000));else{closeMic();ui()}}
+document.addEventListener('visibilitychange',()=>{if(!IOS)return;if(document.hidden){if(PL||PV)stop();if(M)lost()}else if(!rec&&!M&&ctx){const c=ctx;ctx=null;an=null;c.close().catch(()=>{})}});
+function closeMic(){if(!M||listen||rec)return;const m=M;M=null;clearInterval(m.watch);m.stream.getTracks().forEach(t=>t.stop());m.ctx.close();session('playback');level(0);ui()}
+function micFail(e){if(HOME){dlg('<h2>The mic did not start</h2><p>iPhones can be unreliable with the mic in Home Screen apps. This fixes it:</p><p>1. Export anything here that you want to keep.<br>2. Open this page in Safari, tap Share, then Add to Home Screen.<br>3. Turn off Open as Web App, then tap Add.</p><p>The new icon opens Triton Voice in Safari, where the mic is steadier.</p><div class="act"><button id="m_x">Close</button><button id="m_r" class="go">Try again</button></div>');$('m_x').onclick=close;$('m_r').onclick=()=>{close();start()};return}
+ if(e?.name=='Stalled')return say('The microphone opened but sent no sound. Close other apps that use it, then try again.',7000);if(e?.name=='NotFoundError')return say('No microphone found. Plug one in, then try again.');if(e?.name=='NotReadableError')return say('Another app is using the microphone. Close it, then try again.',7000);
  if(!window.claude?.use){dlg('<h2>The microphone is blocked</h2><p>On iPhone, open the Settings app, then Apps, Safari, Microphone, and choose Ask or Allow. Come back, reload this page and try again. In Chrome, tap the icon beside the address and allow the microphone.</p><div class="act"><button id="m_x" class="go">OK</button></div>');$('m_x').onclick=close;return}
  const link='https://claude.ai/artifact/9AGP9TLpwbA2KvkTrb9dXA';dlg(`<h2>The microphone is blocked here</h2><p>The Claude app does not let pages record. Open this page in Chrome or Safari and press the red button there. If you are already in a browser and just chose Allow, close this and try again.</p><label class="f"><span>Page link</span><input type="text" id="m_l" readonly value="${link}"></label><div class="act"><button id="m_x">Close</button><button id="m_c" class="go">Copy link</button></div>`);$('m_x').onclick=close;$('m_c').onclick=async()=>{try{await navigator.clipboard.writeText(link);say('Copied. Paste it into Chrome or Safari.')}catch{$('m_l').select();say('Press and hold the link to copy it.')}}}
 $('listen').onclick=async()=>{listen=!listen;ui();if(!listen){setMon();return closeMic()}try{await openMic();setMon();say('You can hear your mic now. Wear headphones, or it will squeal.',6000)}catch(e){listen=false;micFail(e)}ui()};
 const showGain=()=>{$('gain').value=opt.gain;$('gaino').textContent=(opt.gain>0?'+':'')+opt.gain+' dB'};
 $('gain').oninput=e=>{opt.gain=+e.target.value;showGain();setMon();saveOpt()};showGain();
-async function start(){if(rec)return finish();stop();const r=rec={chunks:[],peaks:[],n:0,raw:0,live:false,paused:false,block:1024};ui();AC().resume();
+async function start(){if(rec)return finish();stop();const r=rec={chunks:[],gains:[],peaks:[],n:0,raw:0,live:false,paused:false,block:1024};ui();if(!IOS||(opt.where=='new'&&S.tracks.length))AC().resume();else ctx?.suspend().catch(()=>{});
  try{const m=await openMic();if(rec!==r)return closeMic();r.rate=m.rate}catch(e){if(rec===r)rec=null;ui();return micFail(e)}
  rollOn(true);tick();if(opt.count){for(let i=3;i;i--){$('count').hidden=false;$('count').textContent=i;await nap(1000);if(rec!==r)return $('count').hidden=true}$('count').hidden=true}
  const t=act();r.tid=opt.where!='new'&&t?t.id:0;r.pos=!r.tid?S.cur:opt.where=='end'?len(t.segs):S.cur;
  r.from=performance.now();if(!r.tid&&S.tracks.length&&r.pos<total()){play(r.pos,total(),.1);r.from+=100+((ctx.outputLatency||ctx.baseLatency||0)+.01)*1000}
+ if(IOS&&window.MediaRecorder)try{const t=['audio/mp4','audio/webm;codecs=opus'].find(t=>MediaRecorder.isTypeSupported(t));r.mr=new MediaRecorder(M.stream,{...(t?{mimeType:t}:{}),audioBitsPerSecond:256000});r.parts=[];r.mr.ondataavailable=e=>e.data.size&&r.parts.push(e.data);r.mr.start();r.t0=performance.now()}catch{r.mr=null}
  S.sel=null;r.live=true;build();tick()}
-function take(m,x){let p=0;for(const v of x){const a=Math.abs(v);if(a>p)p=a}m.lv=Math.max(m.lv,p);const r=rec;if(!r||!r.live||r.paused||M!==m)return;
+/* On iPhones the phone's own recorder makes the take; the live samples only draw the wave and act as a backup. */
+async function native(r,x){try{if(r.mr.state!='inactive')await soon(new Promise(k=>{r.mr.onstop=k;r.mr.stop()}),5000);const b=await new OfflineAudioContext(1,1,SR).decodeAudioData(await new Blob(r.parts,{type:r.mr.mimeType}).arrayBuffer());
+  const skip=Math.max(0,Math.round((r.from-r.t0)/1000*SR)),n=b.length-skip,N=b.numberOfChannels;if(n<x.length-SR*.6||n<100)return x;const y=new Float32Array(n),G=r.gains;let pk=0;for(let c=0;c<N;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)y[i]+=d[i+skip]/N}
+  for(let i=0;i<n;i++){const a=Math.abs(y[i]);if(a>pk)pk=a;if(G.length)y[i]=Math.max(-1,Math.min(1,y[i]*G[Math.min(G.length-1,Math.floor(i/n*G.length))]))}return pk<1e-4?x:y}catch{return x}}
+function take(m,x){m.last=performance.now();let p=0;for(const v of x){const a=Math.abs(v);if(a>p)p=a}m.lv=Math.max(m.lv,p);const r=rec;if(!r||!r.live||r.paused||M!==m)return;
  if(!r.raw){const d=Math.round((r.from-(performance.now()-x.length/r.rate*1000))/1000*r.rate);if(d>=x.length)return;if(d>0)x=x.slice(d)}
- r.raw+=x.length;r.n=r.raw*SR/r.rate;r.chunks.push(x);r.peaks.push(p)}
-async function finish(){const r=rec;if(!r)return;if(!r.live){rec=null;roll=null;script();closeMic();ui();return}
- r.live=false;stop();let x=new Float32Array(r.raw),o=0;for(const c of r.chunks){x.set(c,o);o+=c.length}
+ r.raw+=x.length;r.n=r.raw*SR/r.rate;r.block=x.length;r.gains.push(amp());r.chunks.push(x);r.peaks.push(p)}
+async function finish(){const r=rec;if(!r)return;if(r.ending)return;if(!r.live){rec=null;roll=null;script();closeMic();ui();return}
+ r.live=false;r.ending=true;stop();let x=new Float32Array(r.raw),o=0;for(const c of r.chunks){x.set(c,o);o+=c.length}
  if(r.raw&&r.rate!=SR){const oc=new OfflineAudioContext(1,Math.max(1,Math.round(r.raw*SR/r.rate)),SR),b=oc.createBuffer(1,r.raw,r.rate);b.getChannelData(0).set(x);const s=oc.createBufferSource();s.buffer=b;s.connect(oc.destination);s.start();x=(await oc.startRendering()).getChannelData(0)}
+ if(r.mr)x=await native(r,x);
  rec=null;roll=null;script();closeMic();level(0);if(x.length<SR*.05){build();return say('That recording was too short to keep.')}
  let pk=0;for(const v of x)if(Math.abs(v)>pk)pk=Math.abs(v);
  const first=!S.tracks.length;let id;mutate(()=>{const p=piece(mkbuf([x])),t=S.tracks.find(t=>t.id==r.tid);if(t){t.segs=put(t.segs,r.pos,r.pos,p);id=t.id}else id=newTrack(null,[...hush(r.pos),...p]).id;S.sel=null;S.cur=first?0:r.pos});fit();redraw();
@@ -531,7 +545,7 @@ $('zi').onclick=()=>zoom(.5);$('zo').onclick=()=>zoom(2);$('zf').onclick=()=>{fi
 
 /* ---------- buttons and keys ---------- */
 $('undo').onclick=()=>travel(undo,redo);$('redo').onclick=()=>travel(redo,undo);$('rec').onclick=start;$('play').onclick=()=>{if(PL){const n=now();stop();if(!S.sel)S.cur=Math.round(n);redraw()}else play()};$('home').onclick=()=>{stop();S.cur=0;S.sel=null;V.s=0;redraw()};$('loop').onclick=()=>{loop=opt.loop=!loop;saveOpt();ui()};
-$('pause').onclick=()=>{rec.paused=!rec.paused;if(rec.paused)stop(1);ui()};
+$('pause').onclick=()=>{if(!rec)return;rec.paused=!rec.paused;try{rec.paused?rec.mr?.pause():rec.mr?.resume()}catch{}if(rec.paused)stop(1);ui()};
 addEventListener('keydown',e=>{if(DG.open||/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)&&e.target.type!='checkbox')return;const m=e.ctrlKey||e.metaKey,k=e.key.toLowerCase(),hit=i=>{e.preventDefault();if(!$(i).disabled&&!$(i).hidden)$(i).click()};
  if(k==' ')return rec?(e.preventDefault(),finish()):hit('play');if(m){if(k=='z')hit(e.shiftKey?'redo':'undo');else if(k=='y')hit('redo');else if(k=='a')hit('e_selall');else if('xcv'.includes(k))hit({x:'e_cut',c:'e_copy',v:'e_paste'}[k]);return}
  if(k=='r')hit('rec');else if(k=='delete'||k=='backspace')hit('e_del');else if(k=='home')hit('home');else if(k=='+'||k=='=')hit('zi');else if(k=='-')hit('zo');else if(k=='escape')hit('e_none')});
