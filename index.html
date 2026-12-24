@@ -39,6 +39,26 @@ h1{font-size:22px;font-weight:700;line-height:1.1;margin-right:auto}
 </header>
 
 <style>
+#scr{padding-bottom:10px}
+#scr .r{display:flex;gap:8px;align-items:center;flex-wrap:wrap}#scr .r+*{margin-top:8px}
+#scr select{flex:1 1 150px}
+#s_text{display:block;width:100%;height:30vh;min-height:150px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);padding:12px;font:17px/1.5 Archivo,system-ui,sans-serif;resize:vertical}
+#read{height:36vh;min-height:190px;overflow-y:auto;background:#031f22;color:#fff;border-radius:8px;padding:0 18px;font-weight:600;line-height:1.35;white-space:pre-wrap;overflow-wrap:break-word;position:relative;scrollbar-width:none}
+#read::before{content:"";display:block;height:9vh}#read::after{content:"";display:block;height:28vh}
+#rdw{position:relative;margin-top:8px}#rdw::before{content:"";position:absolute;left:0;top:calc(9vh + 2px);border:9px solid transparent;border-left-color:#ff7a63;z-index:1}
+#scr .sl{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:6px}#scr .sl label{font-size:14px;font-weight:600}#scr output{font-weight:500}
+#s_info{font-size:14px;color:var(--soft);margin-right:auto}
+</style>
+<section id="scr" class="wrap" aria-label="Script">
+<div class="r"><button id="s_open" aria-expanded="false">Script</button><select id="s_pick" aria-label="Choose a script" hidden></select><button id="s_new" hidden>New</button></div>
+<div id="s_body" hidden>
+<textarea id="s_text" aria-label="Your script" placeholder="Paste or type what you want to say. It scrolls while you record."></textarea>
+<div id="rdw" hidden><div id="read" tabindex="0" aria-label="Script to read"></div></div>
+<div class="sl"><label>Speed <output id="s_wo"></output><input type="range" id="s_wpm" min="70" max="280" step="5"></label><label>Text size <output id="s_zo"></output><input type="range" id="s_size" min="18" max="56" step="2"></label></div>
+<div class="r"><span id="s_info"></span><button id="s_del">Delete</button><button id="s_mode">Read view</button><button id="s_go" class="go">Practice</button></div>
+</div></section>
+
+<style>
 #deck{background:#06363a;color:#dff3ec;position:relative}
 #deck button,#deck select{background:#0c474b;border-color:#1f6266;color:#dff3ec}
 #deck button.on{background:#dff3ec;color:#06363a}
@@ -242,7 +262,7 @@ const job=(cmd,C,chain,x)=>new Promise((ok,no)=>{const here=()=>setTimeout(()=>{
 
 /* ---------- project: each track is a list of pieces pointing into recordings, so edits never damage the original ---------- */
 let S={tracks:[],act:null,cur:0,sel:null},V={s:0,z:400},undo=[],redo=[],clip=null,nid=1,noise=null,loop=false,all=false;
-const opt=Object.assign({where:'end',clean:false,count:false,dev:'',gain:0,nr:'off'},(()=>{try{return JSON.parse(localStorage.tvopt||'{}')}catch{return{}}})());
+const opt=Object.assign({where:'end',clean:false,count:false,dev:'',gain:0,nr:'off',script:false,wpm:150,size:28,sid:0},(()=>{try{return JSON.parse(localStorage.tvopt||'{}')}catch{return{}}})());
 const saveOpt=()=>{try{localStorage.tvopt=JSON.stringify(opt)}catch{}};
 const len=g=>g.reduce((a,s)=>a+s.n,0),total=()=>Math.max(0,...S.tracks.map(t=>len(t.segs)));
 const cut=(g,a,b)=>{const r=[];let p=0;for(const s of g){const u=Math.max(a,p),v=Math.min(b,p+s.n);if(v>u)r.push({b:s.b,o:s.o+u-p,n:v-u});p+=s.n}return r};
@@ -339,22 +359,44 @@ const showGain=()=>{$('gain').value=opt.gain;$('gaino').textContent=(opt.gain>0?
 $('gain').oninput=e=>{opt.gain=+e.target.value;showGain();setMon();saveOpt()};showGain();
 async function start(){if(rec)return finish();stop();const r=rec={chunks:[],peaks:[],n:0,raw:0,live:false,paused:false,block:1024};ui();AC().resume();
  try{const m=await openMic();if(rec!==r)return closeMic();r.rate=m.rate}catch(e){if(rec===r)rec=null;ui();return micFail(e)}
- tick();if(opt.count){for(let i=3;i;i--){$('count').hidden=false;$('count').textContent=i;await nap(1000);if(rec!==r)return $('count').hidden=true}$('count').hidden=true}
+ rollOn(true);tick();if(opt.count){for(let i=3;i;i--){$('count').hidden=false;$('count').textContent=i;await nap(1000);if(rec!==r)return $('count').hidden=true}$('count').hidden=true}
  const t=act();r.tid=opt.where!='new'&&t?t.id:0;r.pos=!r.tid?S.cur:opt.where=='end'?len(t.segs):S.cur;
  r.from=performance.now();if(!r.tid&&S.tracks.length&&r.pos<total()){play(r.pos,total(),.1);r.from+=100+((ctx.outputLatency||ctx.baseLatency||0)+.01)*1000}
  S.sel=null;r.live=true;build();tick()}
 function take(m,x){let p=0;for(const v of x){const a=Math.abs(v);if(a>p)p=a}m.lv=Math.max(m.lv,p);const r=rec;if(!r||!r.live||r.paused||M!==m)return;
  if(!r.raw){const d=Math.round((r.from-(performance.now()-x.length/r.rate*1000))/1000*r.rate);if(d>=x.length)return;if(d>0)x=x.slice(d)}
  r.raw+=x.length;r.n=r.raw*SR/r.rate;r.chunks.push(x);r.peaks.push(p)}
-async function finish(){const r=rec;if(!r)return;if(!r.live){rec=null;closeMic();ui();return}
+async function finish(){const r=rec;if(!r)return;if(!r.live){rec=null;roll=null;script();closeMic();ui();return}
  r.live=false;stop();let x=new Float32Array(r.raw),o=0;for(const c of r.chunks){x.set(c,o);o+=c.length}
  if(r.raw&&r.rate!=SR){const oc=new OfflineAudioContext(1,Math.max(1,Math.round(r.raw*SR/r.rate)),SR),b=oc.createBuffer(1,r.raw,r.rate);b.getChannelData(0).set(x);const s=oc.createBufferSource();s.buffer=b;s.connect(oc.destination);s.start();x=(await oc.startRendering()).getChannelData(0)}
- rec=null;closeMic();level(0);if(x.length<SR*.05){build();return say('That recording was too short to keep.')}
+ rec=null;roll=null;script();closeMic();level(0);if(x.length<SR*.05){build();return say('That recording was too short to keep.')}
  let pk=0;for(const v of x)if(Math.abs(v)>pk)pk=Math.abs(v);
  const first=!S.tracks.length;let id;mutate(()=>{const p=piece(mkbuf([x])),t=S.tracks.find(t=>t.id==r.tid);if(t){t.segs=put(t.segs,r.pos,r.pos,p);id=t.id}else id=newTrack(null,[...hush(r.pos),...p]).id;S.sel=null;S.cur=first?0:r.pos});fit();redraw();
  if(opt.nr!='off'&&pk>.0005){busy('Cleaning up noise');try{const C=await job('run',[x],NRP[opt.nr],{prof:noise,end:0});mutate(()=>{const t=S.tracks.find(t=>t.id==id);if(t)t.segs=put(t.segs,r.pos,r.pos+x.length,piece(mkbuf(C)))});say('Recorded, and background noise reduced. Undo brings the original back.',5000)}catch{say('Recorded, but the noise clean-up did not finish.')}finally{busy()}}
  if(pk<.0005)say('That recording is silent. Check that the right microphone is picked in recording settings.',7000);else if(pk>.99)say('Parts of that were too loud and may sound crunchy. Lower the mic level or move back.',7000)}
 const NRP={light:[['hp',{f:80}],['nr',{amt:10,sens:1.6}]],strong:[['hp',{f:90}],['nr',{amt:20,sens:2.2}],['gate',{thr:-48,red:12}]]};
+
+/* ---------- script: write it, then it scrolls while you record ---------- */
+let SC=(()=>{try{const a=JSON.parse(localStorage.tvscripts||'[]');return Array.isArray(a)?a:[]}catch{return[]}})(),reading=false,roll=null;
+const saveSc=()=>{try{localStorage.tvscripts=JSON.stringify(SC)}catch{say('This browser could not save your script. Keep a copy somewhere else.')}};
+const sc=()=>SC.find(x=>x.id==opt.sid),words=t=>(t.trim().match(/\S+/g)||[]).length,title=x=>(x.x.trim().split('\n')[0]||'Empty script').slice(0,40);
+function script(){if(!sc()){if(!SC.length)SC.push({id:Date.now(),x:''});opt.sid=SC[0].id}const c=sc(),n=words(c.x),t=Math.round(n/opt.wpm*60);
+ $('s_open').setAttribute('aria-expanded',opt.script);$('s_open').textContent=opt.script?'Hide script':'Script';$('s_body').hidden=$('s_pick').hidden=$('s_new').hidden=!opt.script;
+ $('s_pick').innerHTML=SC.map(x=>`<option value="${x.id}">${esc(title(x))}</option>`).join('');$('s_pick').value=c.id;if($('s_text').value!=c.x)$('s_text').value=c.x;if($('read').textContent!=c.x)$('read').textContent=c.x;
+ $('s_text').hidden=reading;$('rdw').hidden=!reading;$('s_mode').textContent=reading?'Edit':'Read view';$('s_go').textContent=roll?'Stop scrolling':'Practice';$('read').style.fontSize=opt.size+'px';
+ $('s_wpm').value=opt.wpm;$('s_size').value=opt.size;$('s_wo').textContent=opt.wpm+' words/min';$('s_zo').textContent=opt.size;$('s_info').textContent=n?n+' words, about '+Math.floor(t/60)+':'+String(t%60).padStart(2,'0'):'No words yet';
+ $('s_go').disabled=$('s_mode').disabled=!n;$('s_pick').disabled=$('s_new').disabled=$('s_del').disabled=!!rec}
+function rollOn(withRec){if(!opt.script||!words(sc().x))return;reading=true;const me=roll={y:0,t:performance.now(),rec:withRec};script();const el=$('read');el.scrollTop=0;$('scr').scrollIntoView({block:'start'});
+ const f=()=>{if(roll!==me)return;const t=performance.now(),dt=Math.min(.1,(t-me.t)/1000);me.t=t;const h=el.scrollHeight-el.clientHeight;if(Math.abs(el.scrollTop-me.y)>3)me.y=el.scrollTop;
+  if(!me.rec||(rec&&rec.live&&!rec.paused)){me.y=Math.min(h,me.y+dt*Math.max(1,el.scrollHeight-innerHeight*.37)/(words(sc().x)/opt.wpm*60));el.scrollTop=me.y}
+  if(!me.rec&&me.y>=h-1)return rollOff();requestAnimationFrame(f)};requestAnimationFrame(f)}
+function rollOff(){roll=null;script()}
+$('s_open').onclick=()=>{opt.script=!opt.script;if(!opt.script)roll=null;saveOpt();script()};$('s_pick').onchange=e=>{opt.sid=+e.target.value;roll=null;saveOpt();script()};
+$('s_new').onclick=()=>{const e=SC.find(x=>!x.x.trim())||{id:Date.now(),x:''};if(!SC.includes(e))SC.unshift(e);opt.sid=e.id;reading=false;roll=null;saveOpt();saveSc();script();$('s_text').focus()};
+$('s_text').oninput=e=>{sc().x=e.target.value;saveSc();script()};
+$('s_del').onclick=()=>{if(!words(sc().x))return;dlg('<h2>Delete this script?</h2><p>This cannot be undone.</p><div class="act"><button id="k_x">Keep it</button><button id="k_y" class="go">Delete</button></div>');$('k_x').onclick=close;$('k_y').onclick=()=>{SC=SC.filter(x=>x.id!=opt.sid);reading=false;roll=null;saveSc();script();saveOpt();close()}};
+$('s_mode').onclick=()=>{reading=!reading;roll=null;script()};$('s_go').onclick=()=>roll?rollOff():rollOn(!!rec);
+$('s_wpm').oninput=e=>{opt.wpm=+e.target.value;saveOpt();script()};$('s_size').oninput=e=>{opt.size=+e.target.value;saveOpt();script()};script();
 
 /* ---------- editing ---------- */
 const quiet0=(t,p)=>{const n=len(t.segs);if(p<=0||p>=n)return cl(p,0,n);const a=Math.max(0,p-240),b=Math.min(n,p+240),x=flat(t.segs,a,b)[0];let best=p,d=1e9;for(let i=1;i<x.length;i++)if((x[i-1]<=0&&x[i]>=0)||(x[i-1]>=0&&x[i]<=0)){const q=Math.abs(a+i-p);if(q<d){d=q;best=a+i}}return best};
