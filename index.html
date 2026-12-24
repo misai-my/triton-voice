@@ -10,7 +10,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#f4f5f1,#0b1c1e);--ink:light-dark(#0a2326,#e6f3ef);--soft:light-dark(#4b6265,#9dbab7);--card:light-dark(#fff,#132a2c);--line:light-dark(#cfd6d1,#29474a);--rec:#e5382a;--sea:light-dark(#0b5a5e,#8fe0cf);--onsea:light-dark(#fff,#06282b)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(210px + env(safe-area-inset-bottom,0px))}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(230px + env(safe-area-inset-bottom,0px))}
 button,select,input{font:inherit;color:inherit}
 button{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--card);font-weight:600;font-size:15px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;touch-action:manipulation}
 button:hover{border-color:var(--sea)}button:disabled{opacity:.4;cursor:default}
@@ -99,10 +99,10 @@ canvas{display:block;width:100%}
 #fx{padding-block:14px 40px}
 #fx h2{font-size:24px;line-height:1.1}#target{color:var(--soft);margin:4px 0 16px;font-size:15px}
 .grp{display:grid;grid-template-columns:130px 1fr;gap:12px;padding:14px 0;border-top:1px solid var(--line)}
-.grp h3{margin:0;font-size:16px;padding-top:10px}
+.grp h3{margin:0}.grp h3 button{border:0;background:none;padding:0;font-size:16px;white-space:normal;text-align:left;justify-content:flex-start;width:100%}.grp h3 svg{width:16px;height:16px}.grp.shut h3 svg{transform:rotate(-90deg)}.grp.shut div{display:none}
 .grp div{display:flex;flex-wrap:wrap;gap:8px}
-.grp.pre button{background:var(--sea);color:var(--onsea);border-color:var(--sea)}
-@media(max-width:600px){.grp{grid-template-columns:1fr;gap:6px}.grp h3{padding:0}}
+.grp.pre div button{background:var(--sea);color:var(--onsea);border-color:var(--sea)}
+@media(max-width:600px){.grp{grid-template-columns:1fr;gap:6px}}
 #save{color:var(--soft);font-size:14px;padding-top:16px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
 #save p{max-width:65ch}
 </style>
@@ -118,11 +118,15 @@ canvas{display:block;width:100%}
 #time{font-size:clamp(22px,6vw,32px);font-weight:600;font-variant-numeric:tabular-nums;margin-left:auto;line-height:1}
 #meter{height:12px;border-radius:3px;background:var(--line);overflow:hidden;position:relative;flex:1}
 #lv{position:absolute;inset:0;background:linear-gradient(90deg,#1c8f7d 0 68%,#d9a400 68% 90%,#e5382a 90%);clip-path:inset(0 100% 0 0)}
+#fold{position:absolute;right:16px;bottom:100%;min-height:44px;margin-bottom:-1px;padding:0 14px;border-radius:12px 12px 0 0;border-color:var(--line);border-bottom-color:var(--card);font-size:14px}
+#fold svg{width:16px;height:16px}.slim #fold svg{transform:rotate(180deg)}
+.slim #mic,.slim:not(.hot) #mrow{display:none}
+body.slim{padding-bottom:calc(140px + env(safe-area-inset-bottom,0px))}.slim #toast{bottom:calc(150px + env(safe-area-inset-bottom,0px))}
 #mic label{display:flex;align-items:center;gap:10px;flex:1;font-size:15px;font-weight:600}#mic label span{white-space:nowrap;flex:none}#mic output{font-variant-numeric:tabular-nums;font-weight:500;min-width:48px;text-align:right;font-size:14px}
 #mic button.on{background:var(--sea);color:var(--onsea)}
 #lvt{font-size:13px;color:var(--soft);min-width:92px;text-align:right}
 </style>
-<footer id="bar" class="wrap"><div class="r">
+<footer id="bar" class="wrap"><button id="fold" aria-expanded="true"><svg class="i" viewBox="0 0 20 20"><path d="m4 7 6 6 6-6"/></svg><span></span></button><div class="r">
 <button id="rec" aria-label="Record" title="Record (R)"></button>
 <button id="play" class="sq" aria-label="Play" title="Play or stop (Space)"></button>
 <button id="pause" hidden>Pause</button>
@@ -130,7 +134,7 @@ canvas{display:block;width:100%}
 <button id="loop" class="sq" aria-label="Loop" aria-pressed="false" title="Loop"><svg class="i"><path d="M4 9V8a3 3 0 0 1 3-3h9m-3-3 3 3-3 3M16 11v1a3 3 0 0 1-3 3H4m3 3-3-3 3-3"/></svg></button>
 <button id="set" class="sq" aria-label="Recording settings"><svg class="i"><path d="M3 6h6m4 0h4M3 14h3m4 0h7"/><circle cx="11" cy="6" r="2"/><circle cx="8" cy="14" r="2"/></svg></button>
 <span id="time">0:00.0</span></div>
-<div class="r" style="margin-top:8px"><div id="meter"><div id="lv"></div></div><span id="lvt">Level</span></div><div class="r" id="mic" style="margin-top:4px"><label><span>Mic level</span><input type="range" id="gain" min="-30" max="12" step="1"></label><output id="gaino"></output><button id="listen" aria-pressed="false">Listen in</button></div></footer>
+<div class="r" id="mrow" style="margin-top:8px"><div id="meter"><div id="lv"></div></div><span id="lvt">Level</span></div><div class="r" id="mic" style="margin-top:4px"><label><span>Mic level</span><input type="range" id="gain" min="-30" max="12" step="1"></label><output id="gaino"></output><button id="listen" aria-pressed="false">Listen in</button></div></footer>
 
 <style>
 dialog{border:0;border-radius:14px 14px 0 0;padding:20px;width:min(560px,100%);max-width:100%;margin:auto auto 0;background:var(--card);color:var(--ink);max-height:86vh;overflow:auto}
@@ -142,7 +146,7 @@ dialog h2{font-size:24px;line-height:1.1}dialog p{color:var(--soft);margin:6px 0
 .f.c{grid-template-columns:auto 1fr;align-items:center;gap:10px;min-height:44px}.f.c input{width:22px;height:22px;accent-color:var(--sea)}
 dialog .act{display:flex;gap:8px;flex-wrap:wrap}dialog .act{margin-top:18px}dialog .act .go{flex:1 0 auto}
 input[type=text]{min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 12px;width:100%;font-size:16px}
-#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(190px + env(safe-area-inset-bottom,0px));background:#0a2326;color:#fff;padding:12px 16px;border-radius:8px;z-index:30;width:max-content;max-width:min(520px,calc(100vw - 32px));font-size:15px;border:1px solid #3c6568}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(220px + env(safe-area-inset-bottom,0px));background:#0a2326;color:#fff;padding:12px 16px;border-radius:8px;z-index:30;width:max-content;max-width:min(520px,calc(100vw - 32px));font-size:15px;border:1px solid #3c6568}
 #busy{position:fixed;inset:0;background:#021a1c99;z-index:40;display:grid;place-items:center;color:#fff;font-size:20px;font-weight:600}
 </style>
 <dialog id="dlg"></dialog>
@@ -262,7 +266,7 @@ const job=(cmd,C,chain,x)=>new Promise((ok,no)=>{const here=()=>setTimeout(()=>{
 
 /* ---------- project: each track is a list of pieces pointing into recordings, so edits never damage the original ---------- */
 let S={tracks:[],act:null,cur:0,sel:null},V={s:0,z:400},undo=[],redo=[],clip=null,nid=1,noise=null,loop=false,all=false;
-const opt=Object.assign({where:'end',clean:false,count:false,dev:'',gain:0,nr:'off',script:false,wpm:150,size:28,sid:0},(()=>{try{return JSON.parse(localStorage.tvopt||'{}')}catch{return{}}})());
+const opt=Object.assign({where:'end',clean:false,count:false,dev:'',gain:0,nr:'off',script:false,wpm:150,size:28,sid:0,slim:false,shut:[]},(()=>{try{return JSON.parse(localStorage.tvopt||'{}')}catch{return{}}})());
 const saveOpt=()=>{try{localStorage.tvopt=JSON.stringify(opt)}catch{}};
 const len=g=>g.reduce((a,s)=>a+s.n,0),total=()=>Math.max(0,...S.tracks.map(t=>len(t.segs)));
 const cut=(g,a,b)=>{const r=[];let p=0;for(const s of g){const u=Math.max(a,p),v=Math.min(b,p+s.n);if(v>u)r.push({b:s.b,o:s.o+u-p,n:v-u});p+=s.n}return r};
@@ -312,10 +316,10 @@ const scope=()=>S.sel?fmt(S.sel[0])+' to '+fmt(S.sel[1]):'all';
 function ui(){const t=act(),has=S.tracks.length>0,sel=!!S.sel;$('undo').disabled=!undo.length||!!rec;$('redo').disabled=!redo.length||!!rec;$('exp').disabled=!has||!!rec;$('imp').disabled=!!rec;$('zs').disabled=!sel;
  $('selinfo').textContent=sel?'Selected '+scope()+' ('+((S.sel[1]-S.sel[0])/SR).toFixed(1)+' s)':'Drag on the wave to select';
  $('target').textContent=!has?'Record or import something first, then pick an effect.':'Changes '+(sel?'the selected part, '+scope()+',':'everything')+' on '+(all?'all tracks':t.name)+'. Preview before you apply.';
- for(const b of document.querySelectorAll('#groups button'))b.disabled=!has||!!rec;for(const b of document.querySelectorAll('#edit button'))b.disabled=!!rec||!has||(b.dataset.sel&&!sel)||(b.id=='e_paste'&&!clip);
+ for(const b of document.querySelectorAll('#groups [data-fx]'))b.disabled=!has||!!rec;for(const b of document.querySelectorAll('#edit button'))b.disabled=!!rec||!has||(b.dataset.sel&&!sel)||(b.id=='e_paste'&&!clip);
  $('play').innerHTML=PL?'<svg class="i" style="fill:currentColor"><path d="M5 5h10v10H5z"/></svg>':'<svg class="i" style="fill:currentColor"><path d="M6 4v12l10-6z"/></svg>';$('play').setAttribute('aria-label',PL?'Stop':'Play');$('play').disabled=!has||!!rec;
  $('rec').classList.toggle('on',!!rec);$('rec').setAttribute('aria-label',rec?'Stop recording':'Record');$('pause').hidden=!rec;$('pause').textContent=rec?.paused?'Resume':'Pause';for(const i of['home','loop','set','play'])$(i).hidden=!!rec;
- $('listen').classList.toggle('on',listen);$('listen').setAttribute('aria-pressed',listen);$('loop').setAttribute('aria-pressed',loop);$('loop').classList.toggle('go',loop)}
+ $('listen').classList.toggle('on',listen);document.body.classList.toggle('hot',!!rec||listen);$('listen').setAttribute('aria-pressed',listen);$('loop').setAttribute('aria-pressed',loop);$('loop').classList.toggle('go',loop)}
 function build(){$('tracks').innerHTML=S.tracks.map(t=>`<div class="track${t.id==act().id?' act':''}" data-t="${t.id}"><div class="th"><button class="nm" data-a="pick" aria-label="Select ${esc(t.name)}"><span>${esc(t.name)}</span></button><button data-a="mute" class="${t.mute?'on':''}" aria-pressed="${t.mute}">Mute</button><button data-a="solo" class="${t.solo?'on':''}" aria-pressed="${t.solo}">Solo</button><button data-a="more" aria-label="Options for ${esc(t.name)}">Options</button></div><canvas class="wave" id="w${t.id}"></canvas></div>`).join('')+(rec&&rec.live&&!rec.tid?`<div class="track act"><div class="th"><button class="nm"><span>Recording</span></button></div><canvas class="wave" id="wrec"></canvas></div>`:'');clampV();draw()}
 
 /* ---------- playback ---------- */
@@ -446,8 +450,10 @@ const PRE={
  villain:['Deep villain','Lower, darker, larger than life.',[['pitch',{st:-5}],['eq',{bass:5,mud:0,mid:0,pres:2,air:0}],['verb',{size:50,mix:15}],['loud',{lufs:-15}]]],
  chip:['Chipmunk','Small and squeaky.',[['pitch',{st:7}],['loud',{lufs:-15}]]]};
 const GR=[['One-tap voices',Object.keys(PRE),1],['Volume',['gain','norm','loud','comp','limit','fadein','fadeout']],['Clean up',['nr','gate','trunc','deess','hp']],['Tone',['eq','lp','drive']],['Space',['verb','echo']],['Pitch and time',['pitch','tempo','speed','rev','robot']]];
-$('groups').innerHTML=GR.map(([n,k,p])=>`<section class="grp${p?' pre':''}"><h3>${n}</h3><div>${k.map(i=>`<button data-fx="${i}">${(p?PRE:FXD)[i][0]}</button>`).join('')}</div></section>`).join('');
-$('groups').onclick=e=>{const b=e.target.closest('[data-fx]');if(b)openFx(b.dataset.fx)};
+$('groups').innerHTML=GR.map(([n,k,p])=>`<section class="grp${p?' pre':''}"><h3><button data-g="${n}" aria-expanded="true"><svg class="i" viewBox="0 0 20 20"><path d="m4 7 6 6 6-6"/></svg>${n}</button></h3><div>${k.map(i=>`<button data-fx="${i}">${(p?PRE:FXD)[i][0]}</button>`).join('')}</div></section>`).join('');
+$('groups').onclick=e=>{const b=e.target.closest('[data-fx]'),h=e.target.closest('[data-g]');if(b)openFx(b.dataset.fx);if(h){const g=h.dataset.g;opt.shut=opt.shut.includes(g)?opt.shut.filter(x=>x!=g):[...opt.shut,g];saveOpt();folds()}};
+function folds(){for(const h of document.querySelectorAll('[data-g]')){const c=opt.shut.includes(h.dataset.g);h.closest('.grp').classList.toggle('shut',c);h.setAttribute('aria-expanded',!c)}document.body.classList.toggle('slim',opt.slim);$('fold').setAttribute('aria-expanded',!opt.slim);$('fold').lastElementChild.textContent=opt.slim?'More':'Less'}
+$('fold').onclick=()=>{opt.slim=!opt.slim;saveOpt();folds()};folds();
 const last={};let PV=null,pvn=0;
 function prevStop(){pvn++;if(PV){try{PV.stop()}catch{}PV=null;level(0)}}
 async function prev(chain,btn){stop();const my=pvn,t=act(),[a,b]=S.sel||[S.cur>=len(t.segs)-SR?0:S.cur,len(t.segs)],e=Math.min(b,a+8*SR,len(t.segs));if(e-a<100)return say('Nothing to preview there. The selected track has no sound in that spot.');
