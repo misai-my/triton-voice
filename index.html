@@ -266,8 +266,8 @@ const job=(cmd,C,chain,x)=>new Promise((ok,no)=>{const here=()=>setTimeout(()=>{
 
 /* ---------- project: each track is a list of pieces pointing into recordings, so edits never damage the original ---------- */
 let S={tracks:[],act:null,cur:0,sel:null},V={s:0,z:400},undo=[],redo=[],clip=null,nid=1,noise=null,loop=false,all=false;
-const opt=Object.assign({where:'end',clean:false,count:false,dev:'',gain:0,nr:'off',script:false,wpm:150,size:28,sid:0,slim:false,shut:[]},(()=>{try{return JSON.parse(localStorage.tvopt||'{}')}catch{return{}}})());
-const saveOpt=()=>{try{localStorage.tvopt=JSON.stringify(opt)}catch{}};
+const opt=Object.assign({where:'end',clean:false,count:false,dev:'',gain:0,nr:'off',script:false,wpm:150,size:28,sid:0,slim:false,fx:{},fmt:'192',loop:false,all:false},(()=>{try{return JSON.parse(localStorage.tvopt||'{}')}catch{return{}}})());
+loop=!!opt.loop;all=!!opt.all;const saveOpt=()=>{try{localStorage.tvopt=JSON.stringify(opt)}catch{}};
 const len=g=>g.reduce((a,s)=>a+s.n,0),total=()=>Math.max(0,...S.tracks.map(t=>len(t.segs)));
 const cut=(g,a,b)=>{const r=[];let p=0;for(const s of g){const u=Math.max(a,p),v=Math.min(b,p+s.n);if(v>u)r.push({b:s.b,o:s.o+u-p,n:v-u});p+=s.n}return r};
 const hush=n=>n>0?[{b:null,o:0,n}]:[];
@@ -416,7 +416,7 @@ const E={cut:['Cut',1,()=>{tidy();copy();drop()}],copy:['Copy',1,()=>{tidy();cop
  gap:['Add 1 s pause',0,()=>mutate(()=>{for(const t of targets())if(S.cur<=len(t.segs))t.segs=put(t.segs,S.cur,S.cur,hush(SR))})],
  selall:['Select all',0,()=>{S.sel=[0,total()];redraw()}],none:['Clear selection',1,()=>{S.sel=null;redraw()}]};
 $('edit').innerHTML=Object.entries(E).map(([k,[n,s]])=>`<button id="e_${k}" ${s?'data-sel="1"':''}>${n}</button>`).join('')+'<label><input type="checkbox" id="allt"> Edit all tracks together</label>';
-for(const k in E)$('e_'+k).onclick=()=>E[k][2]();$('allt').onchange=e=>{all=e.target.checked;redraw()};
+for(const k in E)$('e_'+k).onclick=()=>E[k][2]();$('allt').checked=all;$('allt').onchange=e=>{all=opt.all=e.target.checked;saveOpt();redraw()};
 
 /* ---------- effects ---------- */
 const FXD={
@@ -451,10 +451,11 @@ const PRE={
  chip:['Chipmunk','Small and squeaky.',[['pitch',{st:7}],['loud',{lufs:-15}]]]};
 const GR=[['One-tap voices',Object.keys(PRE),1],['Volume',['gain','norm','loud','comp','limit','fadein','fadeout']],['Clean up',['nr','gate','trunc','deess','hp']],['Tone',['eq','lp','drive']],['Space',['verb','echo']],['Pitch and time',['pitch','tempo','speed','rev','robot']]];
 $('groups').innerHTML=GR.map(([n,k,p])=>`<section class="grp${p?' pre':''}"><h3><button data-g="${n}" aria-expanded="true"><svg class="i" viewBox="0 0 20 20"><path d="m4 7 6 6 6-6"/></svg>${n}</button></h3><div>${k.map(i=>`<button data-fx="${i}">${(p?PRE:FXD)[i][0]}</button>`).join('')}</div></section>`).join('');
-$('groups').onclick=e=>{const b=e.target.closest('[data-fx]'),h=e.target.closest('[data-g]');if(b)openFx(b.dataset.fx);if(h){const g=h.dataset.g;opt.shut=opt.shut.includes(g)?opt.shut.filter(x=>x!=g):[...opt.shut,g];saveOpt();folds()}};
-function folds(){for(const h of document.querySelectorAll('[data-g]')){const c=opt.shut.includes(h.dataset.g);h.closest('.grp').classList.toggle('shut',c);h.setAttribute('aria-expanded',!c)}document.body.classList.toggle('slim',opt.slim);$('fold').setAttribute('aria-expanded',!opt.slim);$('fold').lastElementChild.textContent=opt.slim?'More':'Less'}
+$('groups').onclick=e=>{const b=e.target.closest('[data-fx]'),h=e.target.closest('[data-g]');if(b)openFx(b.dataset.fx);if(h){const g=h.dataset.g;shut.has(g)?shut.delete(g):shut.add(g);folds()}};
+const shut=new Set(GR.map(g=>g[0]));
+function folds(){for(const h of document.querySelectorAll('[data-g]')){const c=shut.has(h.dataset.g);h.closest('.grp').classList.toggle('shut',c);h.setAttribute('aria-expanded',!c)}document.body.classList.toggle('slim',opt.slim);$('fold').setAttribute('aria-expanded',!opt.slim);$('fold').lastElementChild.textContent=opt.slim?'More':'Less'}
 $('fold').onclick=()=>{opt.slim=!opt.slim;saveOpt();folds()};folds();
-const last={};let PV=null,pvn=0;
+const last=opt.fx=opt.fx||{};let PV=null,pvn=0;
 function prevStop(){pvn++;if(PV){try{PV.stop()}catch{}PV=null;level(0)}}
 async function prev(chain,btn){stop();const my=pvn,t=act(),[a,b]=S.sel||[S.cur>=len(t.segs)-SR?0:S.cur,len(t.segs)],e=Math.min(b,a+8*SR,len(t.segs));if(e-a<100)return say('Nothing to preview there. The selected track has no sound in that spot.');
  AC().resume();session('playback');const old=btn.textContent;btn.textContent='Working';let C;try{C=flat(t.segs,a,e);if(chain)C=await job('run',C,chain,{prof:noise,end:0})}finally{btn.textContent=old}if(my!=pvn)return;
@@ -467,8 +468,8 @@ async function apply(chain,name){stop();const T=targets(),R=T.map(t=>{const n=le
 function openFx(id){stop();const pre=PRE[id],d=pre||FXD[id],P=pre?[]:d[2],val=Object.assign(Object.fromEntries(P.map(p=>[p[0],p[5]])),last[id]);
  const chain=()=>pre?pre[2]:[[id,{...val}]];
  dlg(`<h2>${d[0]}</h2><p>${d[1]}</p>${P.map(([k,l,a,b,s,,u])=>`<label class="f"><span>${l}<output id="o_${k}"></output></span><input type="range" id="p_${k}" min="${a}" max="${b}" step="${s}" value="${val[k]}"></label>`).join('')}${id=='nr'?`<div class="act"><button id="learn">${noise?'Learn noise again':'Learn noise from selection'}</button>${noise?'<button id="forget">Forget learned noise</button>':''}</div>`:''}<div class="act"><button id="d_x">Cancel</button><button id="d_o">Hear original</button><button id="d_p">Preview</button><button id="d_a" class="go">Apply</button></div>${P.length?'<div class="act" style="margin-top:8px"><button id="d_r">Reset sliders</button></div>':''}`);
- const show=()=>P.forEach(([k,,,,,,u])=>$('o_'+k).textContent=val[k]+(u=='%'?u:u?' '+u:''));show();P.forEach(([k])=>$('p_'+k).oninput=e=>{val[k]=+e.target.value;last[id]={...val};show()});
- $('d_x').onclick=close;$('d_o').onclick=e=>prev(null,e.target);$('d_p').onclick=e=>prev(chain(),e.target);$('d_a').onclick=()=>{close();apply(chain(),d[0])};if($('d_r'))$('d_r').onclick=()=>{delete last[id];openFx(id)};
+ const show=()=>P.forEach(([k,,,,,,u])=>$('o_'+k).textContent=val[k]+(u=='%'?u:u?' '+u:''));show();P.forEach(([k])=>$('p_'+k).oninput=e=>{val[k]=+e.target.value;last[id]={...val};saveOpt();show()});
+ $('d_x').onclick=close;$('d_o').onclick=e=>prev(null,e.target);$('d_p').onclick=e=>prev(chain(),e.target);$('d_a').onclick=()=>{close();apply(chain(),d[0])};if($('d_r'))$('d_r').onclick=()=>{delete last[id];saveOpt();openFx(id)};
  if($('learn'))$('learn').onclick=async()=>{if(!S.sel||S.sel[1]-S.sel[0]<SR*.15)return say('Close this, drag over a moment with only background noise, then come back and tap Learn noise.',6000);const r=await job('profile',flat(act().segs,Math.min(S.sel[0],len(act().segs)),Math.min(S.sel[1],len(act().segs))));if(!r)return say('That part is completely silent, so there is no noise to learn.');noise=r;S.sel=null;redraw();openFx('nr');say('Noise learned. The selection is cleared, so Apply now cleans the whole track.',6000)};
  if($('forget'))$('forget').onclick=()=>{noise=null;openFx('nr')}}
 
@@ -505,7 +506,7 @@ function zip(name,u){const T=new Uint32Array(256).map((_,i)=>{for(let k=0;k<8;k+
 async function mp3(C,kb,onp){await lib();const L=window.lamejs,enc=new L.Mp3Encoder(C.length,SR,kb),n=C[0].length,out=[],B=1152,I=x=>{const y=new Int16Array(x.length);for(let i=0;i<y.length;i++)y[i]=Math.round(cl(x[i],-1,1)*32767);return y};let t=performance.now();
  for(let i=0;i<n;i+=B){const r=C.length>1?enc.encodeBuffer(I(C[0].subarray(i,i+B)),I(C[1].subarray(i,i+B))):enc.encodeBuffer(I(C[0].subarray(i,i+B)));if(r.length)out.push(new Uint8Array(r));if(performance.now()-t>60){onp(i/n);await nap(0);t=performance.now()}}const r=enc.flush();if(r.length)out.push(new Uint8Array(r));return new Blob(out,{type:'audio/mpeg'})}
 const host=()=>window.claude?.use?claude.use('downloads').catch(()=>null):null;
-$('exp').onclick=()=>{stop();const framed=!!window.claude?.use;dlg(`<h2>Export</h2><p>All tracks are mixed into one file. Muted tracks are left out.</p><label class="f"><span>File name</span><input type="text" id="x_n" maxlength="60" value="${esc((act().name||'voice')+'')}"></label><label class="f"><span>Format</span><select id="x_f"><option value="192">MP3, good quality, small file</option><option value="320">MP3, best quality</option><option value="w16">WAV 16-bit${framed?', in a zip':''}</option><option value="w24">WAV 24-bit${framed?', in a zip':''}</option></select><small>MP3 is easiest to post and share. WAV loses nothing, for video editing.</small></label>${S.sel?'<label class="f c"><input type="checkbox" id="x_s"> Only the selected part, '+scope()+'</label>':''}<div class="act" id="x_a"><button id="x_x">Cancel</button><button id="x_g" class="go">Make file</button></div>`);$('x_x').onclick=close;
+$('exp').onclick=()=>{stop();const framed=!!window.claude?.use;dlg(`<h2>Export</h2><p>All tracks are mixed into one file. Muted tracks are left out.</p><label class="f"><span>File name</span><input type="text" id="x_n" maxlength="60" value="${esc((act().name||'voice')+'')}"></label><label class="f"><span>Format</span><select id="x_f"><option value="192">MP3, good quality, small file</option><option value="320">MP3, best quality</option><option value="w16">WAV 16-bit${framed?', in a zip':''}</option><option value="w24">WAV 24-bit${framed?', in a zip':''}</option></select><small>MP3 is easiest to post and share. WAV loses nothing, for video editing.</small></label>${S.sel?'<label class="f c"><input type="checkbox" id="x_s"> Only the selected part, '+scope()+'</label>':''}<div class="act" id="x_a"><button id="x_x">Cancel</button><button id="x_g" class="go">Make file</button></div>`);$('x_x').onclick=close;$('x_f').value=opt.fmt;if(!$('x_f').value)$('x_f').value='192';$('x_f').onchange=e=>{opt.fmt=e.target.value;saveOpt()};
  $('x_g').onclick=async()=>{const b=$('x_g'),f=$('x_f').value,name=$('x_n').value.trim().replace(/[^\p{L}\p{N} ._-]/gu,'')||'voice',[a,z]=$('x_s')?.checked?S.sel:[0,total()];b.disabled=true;b.textContent='Mixing';await nap(30);let blob,fn,tamed;
   try{const[C,t]=await mix(a,z);tamed=t;if(f[0]=='w'){const u=wav(C,+f.slice(1));fn=name+(framed?'.zip':'.wav');blob=framed?zip(name+'.wav',u):new Blob([u],{type:'audio/wav'})}else{fn=name+'.mp3';blob=await mp3(C,+f,p=>b.textContent='Making MP3, '+Math.round(p*100)+'%')}}
   catch{b.disabled=false;b.textContent='Make file';return say('The file could not be made. Check your connection, or export a shorter part.')}
@@ -529,7 +530,7 @@ $('lanes').addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey){e.preventDefaul
 $('zi').onclick=()=>zoom(.5);$('zo').onclick=()=>zoom(2);$('zf').onclick=()=>{fit();redraw()};$('zs').onclick=()=>{V.z=(S.sel[1]-S.sel[0])*1.1/width();V.s=S.sel[0]-(S.sel[1]-S.sel[0])*.05;clampV();redraw()};
 
 /* ---------- buttons and keys ---------- */
-$('undo').onclick=()=>travel(undo,redo);$('redo').onclick=()=>travel(redo,undo);$('rec').onclick=start;$('play').onclick=()=>{if(PL){const n=now();stop();if(!S.sel)S.cur=Math.round(n);redraw()}else play()};$('home').onclick=()=>{stop();S.cur=0;S.sel=null;V.s=0;redraw()};$('loop').onclick=()=>{loop=!loop;ui()};
+$('undo').onclick=()=>travel(undo,redo);$('redo').onclick=()=>travel(redo,undo);$('rec').onclick=start;$('play').onclick=()=>{if(PL){const n=now();stop();if(!S.sel)S.cur=Math.round(n);redraw()}else play()};$('home').onclick=()=>{stop();S.cur=0;S.sel=null;V.s=0;redraw()};$('loop').onclick=()=>{loop=opt.loop=!loop;saveOpt();ui()};
 $('pause').onclick=()=>{rec.paused=!rec.paused;if(rec.paused)stop(1);ui()};
 addEventListener('keydown',e=>{if(DG.open||/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)&&e.target.type!='checkbox')return;const m=e.ctrlKey||e.metaKey,k=e.key.toLowerCase(),hit=i=>{e.preventDefault();if(!$(i).disabled&&!$(i).hidden)$(i).click()};
  if(k==' ')return rec?(e.preventDefault(),finish()):hit('play');if(m){if(k=='z')hit(e.shiftKey?'redo':'undo');else if(k=='y')hit('redo');else if(k=='a')hit('e_selall');else if('xcv'.includes(k))hit({x:'e_cut',c:'e_copy',v:'e_paste'}[k]);return}
